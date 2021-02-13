@@ -4,7 +4,7 @@ My recomendation is mariadb server and PoS and everything are in the same localn
 For interact with a commercial scale i do it across a serial port.
 I configure DS400 as a ANKER protocol what allow me to set a KG/€ price for product, read weight KG and cost of weighed product in €.
 In central scale i have 3 files for save weight into mariadb database. I run it from a screen program for work in background at rc.local program.
-mariadb database for this project is named Preus (prices in catalan) if you chosse other, remember to change there.
+
 
 ## MASTER scripts 
 My rc.local in my test PoS Master is that
@@ -19,7 +19,7 @@ nohup screen -dmS etiquetes /bin/etiquetes & this start a backgorund script for 
 In pesa1r (weight first) i have this code
 <PRE>
 #!/bin/bash
-source /home/bin/claus.sh #conte $mysqluser mypass master (tpv que fa de master) idbascula 
+source /home/bin/claus.sh #conte $mysqluser mypass master $database (tpv que fa de master) idbascula 
 screen -S pesa -X quit >> /dev/null
 #screen -S insert -X quit >> /dev/null
 q="INSERT INTO \`ultimpes\` (\`pes\`,\`preu\`,\`ID\`) VALUES (0,0,$idbascula);"
@@ -27,10 +27,10 @@ q2="INSERT INTO \`ultimpes\` (\`pes\`,\`preu\`,\`ID\`) VALUES (0,0,2);"
 q3="INSERT INTO \`ultimpes\` (\`pes\`,\`preu\`,\`ID\`) VALUES (0,0,3);"
 q4="INSERT INTO \`ultimpes\` (\`pes\`,\`preu\`,\`ID\`) VALUES (0,0,4);"
 echo $q
-mysql -u$mysqluser -p$mypass -h$master Preus -e "$q"
-mysql -u$mysqluser -p$mypass -h$master Preus -e "$q2"
-mysql -u$mysqluser -p$mypass -h$master Preus -e "$q3"
-mysql -u$mysqluser -p$mypass -h$master Preus -e "$q4"
+mysql -u$mysqluser -p$mypass -h$master $database -e "$q"
+mysql -u$mysqluser -p$mypass -h$master $database -e "$q2"
+mysql -u$mysqluser -p$mypass -h$master $database -e "$q3"
+mysql -u$mysqluser -p$mypass -h$master $database -e "$q4"
  while [ true ]
  do 
          /bin/pesa
@@ -42,6 +42,7 @@ so in /home/bin/claus.sh we have this lines:
 export mysqluser=mysqluser
 export mypass=mypassword
 export master=mariadbserver
+export $database=management #or your database name for these data
 export idbascula=number for identify scale in a farm. 
 </pre>
 In /bin/pesa we have the real connection with scale
@@ -50,7 +51,7 @@ In /bin/pesa we have the real connection with scale
 source /home/bin/claus.sh #conte $mysqluser mypass master (tpv que fa de master) idbascula 
 screen -S pesa -X quit >> /dev/null
 screen -S pesa -dm zsh -c "grabserial -d /dev/ttyACM0 -e 1 -o /tmp/ultimpes -Q"
-PREU=`mysql -u$mysqluser -p$mypass -h$master Preus -e "select LPAD(preu,5,0) as preu from ultimpes where ID=$idbascula\G" | grep preu| cut -d ':' -f2|xargs`
+PREU=`mysql -u$mysqluser -p$mypass -h$master $database -e "select LPAD(preu,5,0) as preu from ultimpes where ID=$idbascula\G" | grep preu| cut -d ':' -f2|xargs`
 #echo PREU=$PREU
 echo -en '\x02\x30\x31\0x1B'$PREU'\x03' >/dev/ttyACM0; sleep 0.15; echo -en '\x05' >/dev/ttyACM0
 #echo -en '\x02\x30\x31\0x1B'$PREU'\x03'|hexdump 
@@ -66,13 +67,13 @@ then
                 q="UPDATE ultimpes set pes='$pes' WHERE ID='$idbascula'"
                 if [ $PREU = $preub ] #this comparation is for serial return is the correct, so if you know weight and cost price need to be equal
                 then
-                        mysql -u$mysqluser -p$mypass -h$master Preus -e "$q"
+                        mysql -u$mysqluser -p$mypass -h$master $database -e "$q"
                 fi
 else 
         pes=0
         q="UPDATE ultimpes set pes='$pes' WHERE ID='$idbascula'"
-        echo $q
-        mysql -u$mysqluser -p$mypass -h$master Preus -e "$q"
+        #echo $q
+        mysql -u$mysqluser -p$mypass -h$master $database -e "$q"
 fi
 </pre>
 ## SLAVE scripts
@@ -96,7 +97,7 @@ screen -S pesa -X quit >> /dev/null
 #screen -S insert -X quit >> /dev/null
 q="INSERT INTO ultimpes (pes,preu,ID) VALUES (0,0,$idbascula);"
 echo $q
-        ssh root@s1  "mysql -u$mysqluser -p$mypass -h$master Preus -e \"$q\"" 
+        ssh root@s1  "mysql -u$mysqluser -p$mypass -h$master $database -e \"$q\"" 
  while [ true ]
  do 
          /bin/pesa
@@ -108,7 +109,7 @@ and /bin/pesa is like that
 source /home/bin/claus.sh #conte $mysqluser mypass master (tpv que fa de master) idbascula 
 screen -S pesa -X quit >> /dev/null
 screen -S pesa -dm zsh -c "grabserial -d /dev/ttyACM0 -e 1 -o /tmp/ultimpes -Q"
-PREU=`ssh s1 "mysql -u$mysqluser -p$mypass -h$master Preus -e \"select LPAD(preu,5,0) as preu from ultimpes where ID=$idbascula\G\" "| grep preu| cut -d ':' -f2|xargs`
+PREU=`ssh s1 "mysql -u$mysqluser -p$mypass -h$master $database -e \"select LPAD(preu,5,0) as preu from ultimpes where ID=$idbascula\G\" "| grep preu| cut -d ':' -f2|xargs`
 echo -en '\x02\x30\x31\0x1B'$PREU'\x03' >/dev/ttyACM0; sleep 0.2; echo -en '\x05' >/dev/ttyACM0
 #echo -en '\x02\x30\x31\0x1B'$PREU'\x03'|hexdump 
 sleep 0.1 
@@ -123,16 +124,16 @@ then
                         echo $q
                         if [ $PREU = $preub ]
                         then
-                                ssh s1 "mysql -u$mysqluser -p$mypass -h$master Preus -e \"$q\""
+                                ssh s1 "mysql -u$mysqluser -p$mypass -h$master $database -e \"$q\""
                         fi
                 else
                         q="UPDATE ultimpes set  pes='0' WHERE ID='$idbascula'"
-                        ssh s1 "mysql -u$mysqluser -p$mypass -h$master Preus -e \"$q\"" 
+                        ssh s1 "mysql -u$mysqluser -p$mypass -h$master $database -e \"$q\"" 
                 fi
 else 
                         pes=0
                         q="UPDATE ultimpes set  pes='0' WHERE ID='$idbascula'"
-                        ssh s1 "mysql -u$mysqluser -p$mypass -h$master Preus -e \"$q\"" 
+                        ssh s1 "mysql -u$mysqluser -p$mypass -h$master $database -e \"$q\"" 
 
 fi
 </pre>
