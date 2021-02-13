@@ -76,5 +76,71 @@ else
 fi
 </pre>
 ## SLAVE scripts
-My recomentation is 
+In a slave i was setting up a mariadb as a server for my localnetwork but I have not success.
+I use a ssh pair of keys for ident slave into mariadb server 
+In slave i have this rc.local
+<pre>
+
+
+nohup screen -dmS bascula /bin/pesa1r & #this start a background script for weigth
+
+
+</pre>
+my /home/bin/claus.sh it's same like master node
+
+my slave /bin/pesa1r is that, you maybe can change user for ssh, but in my case all computers are in same  "safe" place
+<pre>
+#!/bin/bash
+source /home/bin/claus.sh #conte $mysqluser mypass master (tpv que fa de master) idbascula 
+screen -S pesa -X quit >> /dev/null
+#screen -S insert -X quit >> /dev/null
+q="INSERT INTO ultimpes (pes,preu,ID) VALUES (0,0,$idbascula);"
+echo $q
+        ssh root@s1  "mysql -u$mysqluser -p$mypass -h$master Preus -e \"$q\"" 
+ while [ true ]
+ do 
+         /bin/pesa
+done
+</pre>
+and /bin/pesa is like that
+<pre>
+#!/bin/zsh
+source /home/bin/claus.sh #conte $mysqluser mypass master (tpv que fa de master) idbascula 
+screen -S pesa -X quit >> /dev/null
+screen -S pesa -dm zsh -c "grabserial -d /dev/ttyACM0 -e 1 -o /tmp/ultimpes -Q"
+PREU=`ssh s1 "mysql -u$mysqluser -p$mypass -h$master Preus -e \"select LPAD(preu,5,0) as preu from ultimpes where ID=$idbascula\G\" "| grep preu| cut -d ':' -f2|xargs`
+echo -en '\x02\x30\x31\0x1B'$PREU'\x03' >/dev/ttyACM0; sleep 0.2; echo -en '\x05' >/dev/ttyACM0
+#echo -en '\x02\x30\x31\0x1B'$PREU'\x03'|hexdump 
+sleep 0.1 
+if [ -s /tmp/ultimpes ]
+then
+                pes=$(rev /tmp/ultimpes |cut -d `echo -e '\x1b'` -f 3 |rev)
+                preub=$(rev /tmp/ultimpes |cut -d `echo -e '\x1b'` -f 2 |rev)
+                pes2=$(cat /tmp/ultimpes |cut -d `echo -e '3'` -f 2|cut -d `echo -e '\x1b'` -f 2)
+                if [ `echo $pes|hexdump|tail -n 1` = 0000006 ] 
+                then
+                        q="UPDATE ultimpes set  pes='$pes' WHERE ID='$idbascula'"
+                        echo $q
+                        if [ $PREU = $preub ]
+                        then
+                                ssh s1 "mysql -u$mysqluser -p$mypass -h$master Preus -e \"$q\""
+                        fi
+                else
+                        q="UPDATE ultimpes set  pes='0' WHERE ID='$idbascula'"
+                        ssh s1 "mysql -u$mysqluser -p$mypass -h$master Preus -e \"$q\"" 
+                fi
+else 
+                        pes=0
+                        q="UPDATE ultimpes set  pes='0' WHERE ID='$idbascula'"
+                        ssh s1 "mysql -u$mysqluser -p$mypass -h$master Preus -e \"$q\"" 
+
+fi
+</pre>
+
+
+## Network setup 
+My recomentation is all slave are in same localnetwork, and if you get a big farm (more than 4 scale) I recomend you use one of computer are server without commercial scale on it (I'm thinking in central cash register)
+If your master is a computer alone, you don't need run serial com with attached commercial scale (ofc)
+
+
  
